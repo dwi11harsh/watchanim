@@ -1,49 +1,52 @@
+import { searchMedia } from "@/lib/anilist/action";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET(req: NextRequest) {
-  const query = req.nextUrl.searchParams.get("query");
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+  const query = searchParams.get("query");
 
-  const graphqlQuery = {
-    query: `
-      query ($search: SearchInput $limit: Int $page: Int $translationType: VaildTranslationTypeEnumType $countryOrigin: VaildCountryOriginEnumType ) {
-        shows(
-          search: $search
-          limit: $limit
-          page: $page
-          translationType: $translationType
-          countryOrigin: $countryOrigin
-        ) {
-          edges {
-            _id
-            name
-            availableEpisodes
-            __typename
-          }
-        }
-      }
-    `,
-    variables: {
-      search: { allowAdult: false, allowUnknown: false, query },
-      limit: 40,
-      page: 1,
-      translationType: "sub",
-      countryOrigin: "ALL",
-    },
-  };
+  if (!query) {
+    return NextResponse.json(
+      { error: "Query parameter is required" },
+      { status: 400 },
+    );
+  }
 
   try {
-    const response = await fetch("https://api.allanime.day/api", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Referer: "https://allmanga.to",
+    const result = await searchMedia(query, "ANIME", 1, 20, false);
+
+    if (!result) {
+      return NextResponse.json(
+        { error: "Failed to search anime" },
+        { status: 500 },
+      );
+    }
+
+    return NextResponse.json({
+      data: {
+        shows: {
+          edges: result.media.map((media) => ({
+            _id: media.id.toString(),
+            name:
+              media.title.userPreferred ||
+              media.title.english ||
+              media.title.romaji,
+            availableEpisodes: {
+              sub: media.episodes || 0,
+            },
+            coverImage: media.coverImage,
+            genres: media.genres,
+            averageScore: media.averageScore,
+            isAdult: media.isAdult,
+          })),
+        },
       },
-      body: JSON.stringify(graphqlQuery),
     });
-    const data = await response.json();
-    return NextResponse.json(data);
   } catch (error) {
-    console.error("Error fetching data:", error);
-    return new Response("Error fetching data", { status: 500 });
+    console.error("Search error:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 },
+    );
   }
 }
